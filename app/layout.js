@@ -1,26 +1,37 @@
-import { Plus_Jakarta_Sans } from "next/font/google";
+import { Fraunces, IBM_Plex_Mono, Inter } from "next/font/google";
 import "./globals.css";
 
-import backgroundImage from "../Promptify-backgroundImage.png";
-
-const jakarta = Plus_Jakarta_Sans({
+// The editorial look depends on this trio doing separate jobs: Fraunces
+// carries the headlines, Inter keeps the tool readable, and Plex Mono
+// labels the machinery — routing, quotas, model IDs, and playbooks.
+const fraunces = Fraunces({
   subsets: ["latin"],
-  variable: "--font-jakarta",
+  variable: "--font-display",
+  style: ["normal", "italic"],
+});
+
+const inter = Inter({
+  subsets: ["latin"],
+  variable: "--font-sans",
+});
+
+const plexMono = IBM_Plex_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  variable: "--font-mono",
 });
 
 export const metadata = {
-  title: "Promptify — Better Prompts. Better Results.",
+  title: "Promptify — Dump the rough thought. Get a prompt worth pasting.",
   description:
-    "Select a persona, add your raw thoughts, and let Promptify craft the perfect AI prompt for you.",
+    "Promptify turns rough notes into precise, ready-to-paste prompts. Four personas, sixteen internal playbooks, and routing across free models with fallbacks.",
 };
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en" className={jakarta.variable}>
+    <html lang="en">
       <body
-        style={{
-          "--promptify-background": `url(${backgroundImage.src})`,
-        }}
+        className={`${fraunces.variable} ${inter.variable} ${plexMono.variable} antialiased`}
       >
         {children}
       </body>

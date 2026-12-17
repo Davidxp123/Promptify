@@ -1,94 +1,149 @@
 // app/api/improvise/route.js
-import Groq from "groq-sdk";
-import { buildSystemPrompt, getPersona } from "@/lib/personas";
+//
+// Thin orchestration only. Personas live in lib/personas.js, decisions in
+// lib/router.js, and network/fallback behavior in lib/providers.js.
 
-// Ordered fallback list: if the first model is rate-limited (429) or
-// unavailable, retry with the next one before giving up.
-// Check console.groq.com/docs/models for the current model IDs available
-// to your account — these change over time.
-const MODEL_FALLBACKS = [
-  process.env.GROQ_MODEL || "llama-3.1-8b-instant",
-  "openai/gpt-oss-120b",
-  "llama-3.3-70b-versatile",
-];
+import { buildSystemPrompt, getMode, getPersona } from "@/lib/personas";
+import { configuredProviders, runProviderChain } from "@/lib/providers";
+import { decideRoute, detectMode } from "@/lib/router";
 
-const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+export const maxDuration = 60;
 
-function extractJson(text) {
-  // Defensive parsing in case the model wraps JSON in ```json fences
-  // despite instructions not to.
-  const cleaned = text
-    .trim()
-    .replace(/^```json\s*/i, "")
-    .replace(/^```\s*/i, "")
-    .replace(/```\s*$/i, "");
-  return JSON.parse(cleaned);
-}
+const MAX_INPUT_CHARACTERS = 12_000;
+const TARGETS = new Set(["coding-agent", "claude", "chatgpt", "gemini", "any"]);
+const DEPTHS = new Set(["quick", "standard", "deep"]);
 
-async function callGroqWithFallback(systemPrompt, userInput) {
-  let lastError;
+// Lets an older frontend keep working while you deploy the new page.
+const LEGACY_MODES = {
+  architecture: { persona: "swe", playbook: "architecture" },
+  "code-review": { persona: "swe", playbook: "review" },
+  prd: { persona: "docs", playbook: "prd" },
+};
 
-  for (const model of MODEL_FALLBACKS) {
-    try {
-      const completion = await groq.chat.completions.create({
-        model,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userInput },
-        ],
-        response_format: { type: "json_object" },
-        temperature: 0.6,
-      });
+// Free quota belongs to your API key, not to each visitor. This lightweight
+// limit won't be perfect across serverless instances, but it stops one
+// browser from casually spending the whole day's Gemini Flash allowance.
+// Set PROMPTIFY_RATE_LIMIT=0 locally if it ever gets in your way.
+const rateLimitStore = (globalThis.__promptifyRateLimit ||= new Map());
 
-      const text = completion.choices?.[0]?.message?.content;
-      if (!text) throw new Error("Empty response from model");
+function isRateLimited(request) {
+  const limit = Number(process.env.PROMPTIFY_RATE_LIMIT ?? 15);
+  if (!Number.isFinite(limit) || limit <= 0) return false;
 
-      return extractJson(text);
-    } catch (err) {
-      lastError = err;
-      const status = err?.status || err?.response?.status;
-      const code = err?.error?.error?.code;
-      const retryable =
-        status === 429 || status === 503 || status === 500 ||
-        (status === 404 && code === "model_not_found");
-      if (!retryable) throw err; // non-retryable error, stop immediately
-      // otherwise fall through to the next model in the list
+  const forwarded = request.headers.get("x-forwarded-for");
+  const ip = forwarded?.split(",")[0]?.trim() || request.headers.get("x-real-ip");
+  if (!ip) return false;
+
+  const now = Date.now();
+  const windowMs = 10 * 60 * 1000;
+  const recent = (rateLimitStore.get(ip) || []).filter((time) => now - time < windowMs);
+  if (recent.length >= limit) return true;
+
+  recent.push(now);
+  rateLimitStore.set(ip, recent);
+
+  if (rateLimitStore.size > 1000) {
+    for (const [key, times] of rateLimitStore) {
+      if (!times.some((time) => now - time < windowMs)) rateLimitStore.delete(key);
     }
   }
-
-  throw lastError || new Error("All model fallbacks failed");
+  return false;
 }
 
 export async function POST(request) {
   try {
-    const body = await request.json();
-    const { mode, input } = body || {};
+    const body = await request.json().catch(() => null);
+    const input = typeof body?.input === "string" ? body.input.trim() : "";
 
-    if (!input || typeof input !== "string" || !input.trim()) {
+    if (!input) {
       return Response.json(
         { error: "Please provide some raw thoughts to improvise." },
-        { status: 400 }
+        { status: 400 },
+      );
+    }
+    if (input.length > MAX_INPUT_CHARACTERS) {
+      return Response.json(
+        { error: `Please keep the dump under ${MAX_INPUT_CHARACTERS.toLocaleString()} characters.` },
+        { status: 400 },
+      );
+    }
+    if (isRateLimited(request)) {
+      return Response.json(
+        { error: "You've hit Promptify's short-term limit. Give it a few minutes and try again." },
+        { status: 429 },
       );
     }
 
-    const persona = getPersona(mode);
-    const systemPrompt = buildSystemPrompt(persona.id);
+    const legacy = LEGACY_MODES[body.mode];
+    const persona = getPersona(body.persona || legacy?.persona || body.mode);
+    const detection = detectMode(persona.id, input);
+    const requestedPlaybook = body.playbook || legacy?.playbook;
+    const mode = requestedPlaybook ? getMode(persona, requestedPlaybook) : detection.mode;
+    const target = TARGETS.has(body.target) ? body.target : "any";
+    const depth = DEPTHS.has(body.depth) ? body.depth : "standard";
+    const route = decideRoute({ personaId: persona.id, modeId: mode.id, depth, input });
 
-    const result = await callGroqWithFallback(systemPrompt, input.trim());
+    const result = await runProviderChain(route.chain, {
+      systemPrompt: buildSystemPrompt(persona.id, mode.id, { target, depth }),
+      input,
+      depth,
+      // 0.6 was high for a structured rewriting job. Email gets a little
+      // room; code, research, and documentation stay close to the notes.
+      temperature:
+        persona.id === "email"
+          ? mode.id === "sensitive"
+            ? 0.25
+            : 0.4
+          : persona.id === "swe"
+            ? 0.15
+            : 0.2,
+    });
 
-    if (!result?.sections || !Array.isArray(result.sections)) {
-      throw new Error("Model returned an unexpected shape");
+    if (!result.output) {
+      const anyKey = Object.values(configuredProviders()).some(Boolean);
+      return Response.json(
+        {
+          error: anyKey
+            ? "Every free provider is busy or rate-limited right now. Try again in a minute."
+            : "Promptify doesn't have a provider key yet. Add GROQ_API_KEY or GEMINI_API_KEY.",
+          meta: { attempts: result.attempts, routeReason: route.reason },
+        },
+        { status: 503 },
+      );
     }
 
-    return Response.json({ persona: persona.id, sections: result.sections });
-  } catch (err) {
-    console.error("[/api/improvise] error:", err);
-    return Response.json(
-      {
-        error:
-          "Something went wrong generating your prompt. Please try again in a moment.",
+    return Response.json({
+      persona: persona.id,
+      personaLabel: persona.label,
+      playbook: {
+        id: mode.id,
+        label: mode.label,
+        detectedAutomatically: !requestedPlaybook,
+        matchedSignals: detection.matched,
       },
-      { status: 500 }
+      title: result.output.title,
+      gaps: result.output.gaps,
+      assumptions: result.output.assumptions,
+      // Same field and shape as v1, so older rendering code still works.
+      sections: result.output.sections,
+      meta: {
+        provider: result.used.providerLabel,
+        model: result.used.model,
+        modelLabel: result.used.modelLabel,
+        routeReason: route.reason,
+        chain: route.chain.map((step) => ({
+          provider: step.providerLabel,
+          model: step.model,
+          modelLabel: step.modelLabel,
+        })),
+        attempts: result.attempts,
+      },
+    });
+  } catch (error) {
+    console.error("[/api/improvise] error:", error);
+    return Response.json(
+      { error: "Something went wrong generating your prompt. Please try again in a moment." },
+      { status: 500 },
     );
   }
 }

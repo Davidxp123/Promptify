@@ -1,0 +1,180 @@
+/* app/promptify-v2.css
+   Only the controls and result metadata introduced in v2. Existing layout,
+   cards, theme, and typography in globals.css remain untouched. */
+
+.v2-persona-description {
+  margin: 0.75rem auto 0;
+  max-width: 760px;
+  text-align: center;
+  font-size: 0.92rem;
+  line-height: 1.6;
+  opacity: 0.72;
+}
+
+.v2-controls {
+  margin-top: 1rem;
+  padding: 1rem;
+  border: 1px solid rgba(128, 128, 150, 0.28);
+  border-radius: 16px;
+  background: rgba(128, 128, 150, 0.08);
+}
+
+.v2-detected {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.v2-detected strong {
+  color: #8b7cff;
+}
+
+.v2-detected small {
+  flex-basis: 100%;
+  font-size: 0.8rem;
+  opacity: 0.68;
+}
+
+.v2-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.28rem 0.62rem;
+  border: 1px solid rgba(139, 124, 255, 0.55);
+  border-radius: 999px;
+  background: rgba(139, 124, 255, 0.13);
+  font-size: 0.76rem;
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+.v2-control-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.9rem;
+}
+
+.v2-field {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+  font-size: 0.76rem;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+
+.v2-field > span {
+  opacity: 0.72;
+}
+
+.v2-select {
+  width: 100%;
+  min-height: 42px;
+  padding: 0.55rem 2rem 0.55rem 0.7rem;
+  border: 1px solid rgba(128, 128, 150, 0.38);
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.88rem;
+}
+
+.v2-select:focus-visible {
+  outline: 2px solid #8b7cff;
+  outline-offset: 2px;
+}
+
+/* Native dropdown menus don't inherit card colors reliably. */
+.v2-select option {
+  background: #171722;
+  color: #f4f2ff;
+}
+
+.light-theme .v2-select option {
+  background: #ffffff;
+  color: #171722;
+}
+
+.v2-route {
+  margin-top: 0.9rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid rgba(128, 128, 150, 0.22);
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+
+.v2-route p {
+  margin: 0.25rem 0 0;
+  opacity: 0.72;
+}
+
+.v2-route-chain {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.55rem;
+  opacity: 0.82;
+}
+
+.v2-privacy {
+  margin-top: 0.75rem;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  opacity: 0.62;
+}
+
+.v2-result-meta {
+  margin-bottom: 1rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid rgba(128, 128, 150, 0.24);
+}
+
+.v2-result-title {
+  margin: 0.65rem 0 0;
+  font-size: 1.2rem;
+  line-height: 1.35;
+}
+
+.v2-result-meta .v2-route-chain {
+  margin-top: 0.4rem;
+  font-size: 0.78rem;
+}
+
+.v2-gaps {
+  margin: 0 0 1rem;
+  padding: 0.85rem 1rem;
+  border-left: 3px solid #e8a33d;
+  border-radius: 0 12px 12px 0;
+  background: rgba(232, 163, 61, 0.1);
+  font-size: 0.86rem;
+  line-height: 1.55;
+}
+
+.v2-gaps strong {
+  display: block;
+  margin-bottom: 0.35rem;
+}
+
+.v2-gaps ul {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+
+.v2-attempts {
+  margin-top: 1rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid rgba(128, 128, 150, 0.2);
+  font-size: 0.76rem;
+  line-height: 1.6;
+  opacity: 0.65;
+}
+
+@media (max-width: 760px) {
+  .v2-control-grid {
+    grid-template-columns: 1fr;
+  }
+}
